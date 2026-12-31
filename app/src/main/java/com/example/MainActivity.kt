@@ -10,9 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,14 +20,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.RadioViewModel
-import com.example.ui.screens.IntelToolsScreen
-import com.example.ui.screens.RadarScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WalkieTalkieScreen
 import com.example.ui.theme.*
 
 class MainActivity : ComponentActivity() {
     private var isVolumePttPressed = false
     private var radioViewModel: RadioViewModel? = null
+    private var currentTabState = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,9 +37,21 @@ class MainActivity : ComponentActivity() {
                 val viewModel: RadioViewModel = viewModel()
                 remember { radioViewModel = viewModel }
                 var currentTab by remember { mutableStateOf(0) }
+                remember { currentTabState = currentTab; 0 }
+
+                val errorMessage by viewModel.errorMessage.collectAsState()
+                val snackbarHostState = remember { SnackbarHostState() }
+
+                LaunchedEffect(errorMessage) {
+                    errorMessage?.let {
+                        snackbarHostState.showSnackbar(it)
+                        viewModel.clearError()
+                    }
+                }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         NavigationBar(
                             containerColor = TacticalCard,
@@ -48,7 +59,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             NavigationBarItem(
                                 selected = currentTab == 0,
-                                onClick = { currentTab = 0 },
+                                onClick = { currentTab = 0; currentTabState = 0 },
                                 icon = { Icon(Icons.Default.Radio, contentDescription = "Walkie Talkie") },
                                 label = { Text("RADIO PTT", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -61,22 +72,9 @@ class MainActivity : ComponentActivity() {
                             )
                             NavigationBarItem(
                                 selected = currentTab == 1,
-                                onClick = { currentTab = 1 },
-                                icon = { Icon(Icons.Default.Radar, contentDescription = "Radar") },
-                                label = { Text("RADAR & MESH", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = TacticalGreen,
-                                    unselectedIconColor = TacticalText,
-                                    selectedTextColor = TacticalGreen,
-                                    unselectedTextColor = TacticalText,
-                                    indicatorColor = TacticalGreenDark
-                                )
-                            )
-                            NavigationBarItem(
-                                selected = currentTab == 2,
-                                onClick = { currentTab = 2 },
-                                icon = { Icon(Icons.Default.Lock, contentDescription = "Intel Tools") },
-                                label = { Text("INTEL TOOLS", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
+                                onClick = { currentTab = 1; currentTabState = 1 },
+                                icon = { Icon(Icons.Default.Settings, contentDescription = "Settings & Info") },
+                                label = { Text("SETTINGS", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = TacticalGreen,
                                     unselectedIconColor = TacticalText,
@@ -96,8 +94,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentTab) {
                             0 -> WalkieTalkieScreen(viewModel)
-                            1 -> RadarScreen(viewModel)
-                            2 -> IntelToolsScreen(viewModel)
+                            1 -> SettingsScreen(viewModel)
                         }
                     }
                 }
@@ -106,14 +103,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        // Volume keys act as PTT ONLY on the radio screen (currentTabState == 0)
+        if (currentTabState == 0 && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
                     if (!isVolumePttPressed) {
                         isVolumePttPressed = true
                         radioViewModel?.startPTT()
                     }
-                    return true // Consume event so volume doesn't change
+                    return true
                 }
                 KeyEvent.ACTION_UP -> {
                     if (isVolumePttPressed) {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,11 +43,6 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
     val channels by viewModel.channels.collectAsState()
     val messages by viewModel.messages.collectAsState()
     val isTransmitting by viewModel.isTransmitting.collectAsState()
-    val encryptionEnabled by viewModel.encryptionEnabled.collectAsState()
-    val squelchLevel by viewModel.squelchLevel.collectAsState()
-    val voxEnabled by viewModel.voxEnabled.collectAsState()
-    val fhssEnabled by viewModel.fhssEnabled.collectAsState()
-    val scramblerEnabled by viewModel.scramblerEnabled.collectAsState()
 
     var showChannelDialog by remember { mutableStateOf(false) }
     var textInput by remember { mutableStateOf("") }
@@ -55,7 +51,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.startPTT()
+            // Permission granted: do NOT start recording automatically until user presses PTT again
         }
     }
 
@@ -72,97 +68,63 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Military Tactical Header Card
+        // Channel Header Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = TacticalCard),
             shape = RoundedCornerShape(12.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder)
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(if (encryptionEnabled) TacticalGreen else TacticalAmber)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = activeChannel.name,
-                                color = TacticalGreen,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 14.sp
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(if (viewModel.currentPassphrase.isNotBlank()) TacticalGreen else TacticalAmber)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "BAND: ${activeChannel.band} | FREQ: ${activeChannel.frequency}",
-                            color = TacticalText,
+                            text = activeChannel.name,
+                            color = TacticalGreen,
+                            fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
+                            fontSize = 14.sp
                         )
                     }
-
-                    Button(
-                        onClick = { showChannelDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = TacticalGreenDark),
-                        shape = RoundedCornerShape(6.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(Icons.Default.Tune, contentDescription = "Channels", tint = TacticalGreen, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("CH", color = TacticalGreen, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "BAND: ${activeChannel.band} | MEMBERS: ${activeChannel.membersCount}",
+                        color = TacticalText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Military Feature Toggles Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Button(
+                    onClick = { showChannelDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = TacticalGreenDark),
+                    shape = RoundedCornerShape(6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    AssistChip(
-                        onClick = { viewModel.toggleFhss() },
-                        label = { Text("FHSS: ${if (fhssEnabled) "ON" else "OFF"}", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = if (fhssEnabled) TacticalGreenDark else TacticalSurface,
-                            labelColor = if (fhssEnabled) TacticalGreen else TacticalText
-                        )
-                    )
-                    AssistChip(
-                        onClick = { viewModel.toggleScrambler() },
-                        label = { Text("SCRAMBLE: ${if (scramblerEnabled) "ON" else "OFF"}", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = if (scramblerEnabled) TacticalGreenDark else TacticalSurface,
-                            labelColor = if (scramblerEnabled) TacticalGreen else TacticalText
-                        )
-                    )
-                    AssistChip(
-                        onClick = { viewModel.toggleVox() },
-                        label = { Text("VOX: ${if (voxEnabled) "ON" else "OFF"}", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = if (voxEnabled) TacticalGreenDark else TacticalSurface,
-                            labelColor = if (voxEnabled) TacticalGreen else TacticalText
-                        )
-                    )
+                    Icon(Icons.Default.Tune, contentDescription = "Channels", tint = TacticalGreen, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("CH", color = TacticalGreen, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Center Stage: Circular PTT Button
+        // Center Stage: Circular PTT Button (Press and Hold)
         val infiniteTransition = rememberInfiniteTransition(label = "ptt_ring")
         val ringScale by infiniteTransition.animateFloat(
             initialValue = 1f,
@@ -176,14 +138,14 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
 
         Box(
             modifier = Modifier
-                .size(150.dp)
+                .size(160.dp)
                 .padding(4.dp),
             contentAlignment = Alignment.Center
         ) {
             if (isTransmitting) {
                 Box(
                     modifier = Modifier
-                        .size(150.dp)
+                        .size(160.dp)
                         .scale(ringScale)
                         .clip(CircleShape)
                         .background(TacticalRed.copy(alpha = 0.25f))
@@ -210,7 +172,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
 
             Box(
                 modifier = Modifier
-                    .size(125.dp)
+                    .size(130.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -235,11 +197,11 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                         imageVector = if (isTransmitting) Icons.Default.Mic else Icons.Default.MicNone,
                         contentDescription = "PTT Button",
                         tint = if (isTransmitting) Color.White else TacticalGreen,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(38.dp)
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (isTransmitting) "TRANSMITTING" else "HOLD PTT",
+                        text = if (isTransmitting) "TRANSMITTING" else "HOLD TO TALK",
                         color = if (isTransmitting) Color.White else TacticalGreen,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -249,7 +211,9 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
             }
         }
 
-        // Emergency SOS Beacon Button
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Emergency SOS Button (Posts message to channel only)
         Button(
             onClick = { viewModel.triggerSOS() },
             colors = ButtonDefaults.buttonColors(containerColor = TacticalRed),
@@ -259,7 +223,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
         ) {
             Icon(Icons.Default.Warning, contentDescription = "SOS", tint = Color.White, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("EMERGENCY S.O.S BEACON", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text("S.O.S (CHANNEL BROADCAST ONLY)", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.sp)
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -276,7 +240,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
             Box(modifier = Modifier.fillMaxSize().padding(10.dp)) {
                 if (messages.isEmpty()) {
                     Text(
-                        text = ">> ACTIVE FREQ SCANNING...\n>> PTT OR VOLUME KEYS READY.",
+                        text = ">> NO TRANSMISSIONS ON CHANNEL.\n>> HOLD PTT OR VOLUME KEYS TO TALK.",
                         color = TacticalGreenDim,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
@@ -313,12 +277,15 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                                                 fontSize = 11.sp
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (msg.type == "SOS") "EMERGENCY" else "SECURE",
-                                                color = if (msg.type == "SOS") TacticalRed else TacticalGreen,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 9.sp
-                                            )
+                                            // Show encrypted ONLY if message is truly encrypted
+                                            if (msg.isEncrypted) {
+                                                Text(
+                                                    text = "ENCRYPTED",
+                                                    color = TacticalGreen,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 9.sp
+                                                )
+                                            }
                                         }
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
@@ -329,7 +296,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                                         )
                                     }
 
-                                    if (msg.audioBase64.isNotEmpty()) {
+                                    if (msg.audioBase64.isNotBlank() && msg.audioBase64 != "cannot decrypt") {
                                         IconButton(
                                             onClick = { viewModel.playMessageAudio(msg) },
                                             modifier = Modifier.size(36.dp).minimumInteractiveComponentSize()
@@ -359,7 +326,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
             OutlinedTextField(
                 value = textInput,
                 onValueChange = { textInput = it },
-                placeholder = { Text("Quick tactical text...", color = TacticalGreenDim, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                placeholder = { Text("Quick message...", color = TacticalGreenDim, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = TacticalGreen,
                     unfocusedBorderColor = TacticalBorder,
@@ -385,18 +352,18 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.height(48.dp).minimumInteractiveComponentSize()
             ) {
-                Icon(Icons.Default.Send, contentDescription = "Send", tint = TacticalGreen)
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = TacticalGreen)
             }
         }
     }
 
-    // Channel Selection Dialog with Military Bands
+    // Channel Selection Dialog
     if (showChannelDialog) {
         AlertDialog(
             onDismissRequest = { showChannelDialog = false },
             containerColor = TacticalCard,
             title = {
-                Text("SELECT TACTICAL CHANNEL & BAND", color = TacticalGreen, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                Text("SELECT TACTICAL CHANNEL", color = TacticalGreen, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
             },
             text = {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -415,7 +382,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(ch.name, color = TacticalGreen, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                                Text("BAND: ${ch.band} | FREQ: ${ch.frequency}", color = TacticalText, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                Text("BAND: ${ch.band}", color = TacticalText, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                 Text(ch.description, color = TacticalText, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                             }
                         }

@@ -3,28 +3,18 @@ package com.example.audio
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.util.Base64
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
+import java.io.File
 
 class AudioHandler(private val context: Context) {
-    private val sampleRate = 16000
-    private val channelConfigIn = AudioFormat.CHANNEL_IN_MONO
-    private val channelConfigOut = AudioFormat.CHANNEL_OUT_MONO
-    private val audioFormat = AudioFormat.ENCODING_PCM_16BIT
-
-    private var audioRecord: AudioRecord? = null
+    private var mediaRecorder: MediaRecorder? = null
+    private var outputFile: File? = null
     private var isRecording = false
-    private var recordingThread: Thread? = null
-    private val recordedBytes = ByteArrayOutputStream()
 
     fun hasRecordPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -33,89 +23,78 @@ class AudioHandler(private val context: Context) {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun startRecording(onChunkReady: (String) -> Unit) {
+    fun startRecording() {
         if (!hasRecordPermission()) return
-        val bufferSize = AudioRecord.getMinBufferSize(sampleRate, channelConfigIn, audioFormat)
         try {
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                channelConfigIn,
-                audioFormat,
-                bufferSize * 2
-            )
-            recordedBytes.reset()
-            audioRecord?.startRecording()
-            isRecording = true
-
-            recordingThread = Thread {
-                val buffer = ByteArray(bufferSize)
-                while (isRecording) {
-                    val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
-                    if (read > 0) {
-                        recordedBytes.write(buffer, 0, read)
-                    }
-                }
+            outputFile = File(context.cacheDir, "tac_audio_${System.currentTimeMillis()}.m4a")
+            mediaRecorder = MediaRecorder().apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioEncodingBitRate(24000) // 24 kbps
+                setAudioSamplingRate(16000)
+                setOutputFile(outputFile!!.absolutePath)
+                prepare()
+                start()
             }
-            recordingThread?.start()
+            isRecording = true
         } catch (e: Exception) {
             e.printStackTrace()
+            isRecording = false
         }
     }
 
     fun stopRecording(onComplete: (String) -> Unit) {
-        isRecording = false
+        if (!isRecording) {
+            onComplete("")
+            return
+        }
         try {
-            recordingThread?.join(500)
-            audioRecord?.stop()
-            audioRecord?.release()
-            audioRecord = null
+            mediaRecorder?.stop()
+            mediaRecorder?.release()
+            mediaRecorder = null
+            isRecording = false
+
+            outputFile?.let { file ->
+                if (file.exists() && file.length() > 0 && file.length() < 1048576) { // under 1 MB
+                    val bytes = file.readBytes()
+                    val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    file.delete()
+                    onComplete(encoded)
+                } else {
+                    file.delete()
+                    onComplete("")
+                }
+            } ?: onComplete("")
         } catch (e: Exception) {
             e.printStackTrace()
-        }
-
-        val data = recordedBytes.toByteArray()
-        if (data.isNotEmpty()) {
-            val encoded = Base64.encodeToString(data, Base64.DEFAULT)
-            onComplete(encoded)
-        } else {
+            isRecording = false
             onComplete("")
         }
     }
 
     suspend fun playAudio(base64Data: String) {
-        if (base64Data.isEmpty()) return
+        if (base64Data.isEmpty() || base64Data == "cannot decrypt") return
         withContext(Dispatchers.IO) {
+            var tempFile: File? = null
             try {
-                val audioData = Base64.decode(base64Data, Base64.DEFAULT)
-                val bufferSize = AudioTrack.getMinBufferSize(sampleRate, channelConfigOut, audioFormat)
-                val audioTrack = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(audioFormat)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(channelConfigOut)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(bufferSize.coerceAtLeast(audioData.size))
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
+                val bytes = Base64.decode(base64Data, Base64.NO_WRAP)
+                tempFile = File.createTempFile("play_", ".m4a", context.cacheDir)
+                tempFile.writeBytes(bytes)
 
-                audioTrack.write(audioData, 0, audioData.size)
-                audioTrack.play()
-                // Wait for playback completion approx
-                val durationMs = (audioData.size.toFloat() / (sampleRate * 2)) * 1000
-                Thread.sleep(durationMs.toLong().coerceAtLeast(200L))
-                audioTrack.stop()
-                audioTrack.release()
+                val player = MediaPlayer().apply {
+                    setDataSource(tempFile.absolutePath)
+                    prepare()
+                    start()
+                }
+                while (player.isPlaying) {
+                    Thread.sleep(100)
+                }
+                player.release()
+                tempFile.delete()
             } catch (e: Exception) {
                 e.printStackTrace()
+                tempFile?.delete()
             }
         }
     }
