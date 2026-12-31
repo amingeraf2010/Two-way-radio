@@ -6,9 +6,12 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 class TacticalRepository(private val context: Context) {
@@ -108,58 +111,34 @@ class TacticalRepository(private val context: Context) {
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
-                // We process decryption off main thread or inside callback
-                val messages = snapshot?.documents?.mapNotNull { doc ->
-                    val msg = doc.toObject(TacticalMessage::class.java)
-                    if (msg != null) {
-                        val decryptedText = if (msg.isEncrypted) {
-                            if (passphrase.isNotBlank()) {
-                                // Synchronous or blocking call off main thread is fine inside runBlocking or handled via flow, but CryptoUtils.decrypt is suspend.
-                                // Since snapshot listener is on main thread, we can run decrypt or use cached keys.
-                                // To keep it clean and async, CryptoUtils.getOrDeriveKey is suspend.
-                                // Let's handle decryption in ViewModel or via runBlocking for simplicity in callback.
-                                run {
-                                    // We can evaluate decryption
-                                    // For simplicity in callback, we can call a blocking decrypt or cache derived key
-                                    // Let's ensure decrypt works smoothly.
-                                    try {
-                                        // We can do a quick check
-                                        passphrase.let { pass ->
-                                            // Call decrypt
-                                            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-                                                CryptoUtils.decrypt(msg.text, pass, channelId)
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        "cannot decrypt"
-                                    }
+                CoroutineScope(Dispatchers.IO).launch {
+                    val messages = snapshot?.documents?.mapNotNull { doc ->
+                        val msg = doc.toObject(TacticalMessage::class.java)
+                        if (msg != null) {
+                            val decryptedText = if (msg.isEncrypted) {
+                                if (passphrase.isNotBlank()) {
+                                    CryptoUtils.decrypt(msg.text, passphrase, channelId)
+                                } else {
+                                    "[ENCRYPTED - ENTER PASSPHRASE]"
                                 }
                             } else {
-                                "[ENCRYPTED - ENTER PASSPHRASE]"
+                                msg.text
                             }
-                        } else {
-                            msg.text
-                        }
 
-                        val decryptedAudio = if (msg.isEncrypted && msg.audioBase64.isNotBlank()) {
-                            if (passphrase.isNotBlank()) {
-                                try {
-                                    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-                                        CryptoUtils.decrypt(msg.audioBase64, passphrase, channelId)
-                                    }
-                                } catch (e: Exception) {
+                            val decryptedAudio = if (msg.isEncrypted && msg.audioBase64.isNotBlank()) {
+                                if (passphrase.isNotBlank()) {
+                                    CryptoUtils.decrypt(msg.audioBase64, passphrase, channelId)
+                                } else {
                                     "cannot decrypt"
                                 }
                             } else {
-                                "cannot decrypt"
+                                msg.audioBase64
                             }
-                        } else {
-                            msg.audioBase64
-                        }
-                        msg.copy(id = doc.id, text = decryptedText, audioBase64 = decryptedAudio)
-                    } else null
-                }?.reversed() ?: emptyList()
-                trySend(messages)
+                            msg.copy(id = doc.id, text = decryptedText, audioBase64 = decryptedAudio)
+                        } else null
+                    }?.reversed() ?: emptyList()
+                    trySend(messages)
+                }
             }
         awaitClose { listener.remove() }
     }

@@ -7,6 +7,7 @@ import com.example.audio.AudioHandler
 import com.example.data.TacticalChannel
 import com.example.data.TacticalMessage
 import com.example.data.TacticalRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,9 +33,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    // Applied passphrase per channel
     private val _appliedPassphrases = mutableMapOf<String, String>()
-    // Unsaved input passphrase in settings
     var inputPassphrase: String = ""
 
     val currentPassphrase: String
@@ -47,8 +46,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         }
 
     private var messageCollectionJob: Job? = null
-    private val playedMessageIds = mutableSetOf<String>()
-    private var channelOpenedTimestamp: Long = 0L
+    private val seenMessageIds = mutableSetOf<String>()
+    private var isFirstSnapshot = true
 
     init {
         initializeAuthAndLoad()
@@ -76,13 +75,16 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectChannel(channel: TacticalChannel) {
         _activeChannel.value = channel
-        channelOpenedTimestamp = System.currentTimeMillis()
+        isFirstSnapshot = true
+        seenMessageIds.clear()
         inputPassphrase = currentPassphrase
         refreshMessages()
     }
 
     fun applyPassphrase(passphrase: String) {
         _appliedPassphrases[_activeChannel.value.id] = passphrase
+        isFirstSnapshot = true
+        seenMessageIds.clear()
         refreshMessages()
     }
 
@@ -92,18 +94,30 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         val passphrase = currentPassphrase
         messageCollectionJob = viewModelScope.launch {
             repository.getMessagesFlow(channelId, passphrase).collect { msgList ->
-                // Auto-play only messages arriving AFTER the channel was opened
-                for (msg in msgList) {
-                    if (msg.senderId != repository.currentUserId &&
-                        msg.audioBase64.isNotBlank() &&
-                        msg.audioBase64 != "cannot decrypt" &&
-                        msg.timestamp > channelOpenedTimestamp &&
-                        !playedMessageIds.contains(msg.id)
-                    ) {
-                        playedMessageIds.add(msg.id)
-                        audioHandler.playAudio(msg.audioBase64)
+                // First snapshot is treated as history
+                if (isFirstSnapshot) {
+                    for (msg in msgList) {
+                        seenMessageIds.add(msg.id)
+                    }
+                    isFirstSnapshot = false
+                } else {
+                    // Check for newly added messages after initial snapshot
+                    for (msg in msgList) {
+                        if (!seenMessageIds.contains(msg.id)) {
+                            seenMessageIds.add(msg.id)
+                            // Auto-play new incoming voice messages from other users in separate background coroutine queue
+                            if (msg.senderId != repository.currentUserId &&
+                                msg.audioBase64.isNotBlank() &&
+                                msg.audioBase64 != "cannot decrypt"
+                            ) {
+                                viewModelScope.launch(Dispatchers.IO) {
+                                    audioHandler.playAudio(msg.audioBase64)
+                                }
+                            }
+                        }
                     }
                 }
+                // Message list updates immediately without blocking
                 _messages.value = msgList
             }
         }
@@ -181,7 +195,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playMessageAudio(message: TacticalMessage) {
         if (message.audioBase64.isNotBlank() && message.audioBase64 != "cannot decrypt") {
-            viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.IO) {
                 audioHandler.playAudio(message.audioBase64)
             }
         }
