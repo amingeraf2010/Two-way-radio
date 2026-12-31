@@ -9,6 +9,7 @@ import com.example.data.PeerDevice
 import com.example.data.TacticalChannel
 import com.example.data.TacticalMessage
 import com.example.data.TacticalRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,17 +41,16 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val _encryptionEnabled = MutableStateFlow(true)
     val encryptionEnabled: StateFlow<Boolean> = _encryptionEnabled.asStateFlow()
 
-    // Military features state
     private val _squelchLevel = MutableStateFlow(3)
     val squelchLevel: StateFlow<Int> = _squelchLevel.asStateFlow()
 
     private val _voxEnabled = MutableStateFlow(false)
     val voxEnabled: StateFlow<Boolean> = _voxEnabled.asStateFlow()
 
-    private val _fhssEnabled = MutableStateFlow(true) // Frequency Hopping
+    private val _fhssEnabled = MutableStateFlow(true)
     val fhssEnabled: StateFlow<Boolean> = _fhssEnabled.asStateFlow()
 
-    private val _scramblerEnabled = MutableStateFlow(true) // Voice Scrambler
+    private val _scramblerEnabled = MutableStateFlow(true)
     val scramblerEnabled: StateFlow<Boolean> = _scramblerEnabled.asStateFlow()
 
     private val _useGitHubComms = MutableStateFlow(false)
@@ -59,6 +59,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     val repoOwnerState = MutableStateFlow("")
     val repoNameState = MutableStateFlow("")
     val tokenState = MutableStateFlow("")
+
+    private var messageCollectionJob: Job? = null
 
     init {
         loadChannels()
@@ -86,20 +88,17 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshMessages() {
+        messageCollectionJob?.cancel()
         val channelId = _activeChannel.value.id
         if (_useGitHubComms.value) {
-            viewModelScope.launch {
+            messageCollectionJob = viewModelScope.launch {
                 val gitMsgs = gitHubRepo.fetchMessagesFromGitHub(channelId)
-                if (gitMsgs.isNotEmpty()) {
-                    _messages.value = gitMsgs
-                }
+                _messages.value = gitMsgs
             }
         } else {
-            viewModelScope.launch {
+            messageCollectionJob = viewModelScope.launch {
                 repository.getMessagesFlow(channelId).collect { msgList ->
-                    if (!_useGitHubComms.value) {
-                        _messages.value = msgList
-                    }
+                    _messages.value = msgList
                 }
             }
         }
@@ -155,7 +154,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                         gitHubRepo.pushMessageToGitHub(_activeChannel.value.id, msg)
                         refreshMessages()
                     } else {
-                        repository.sendMessage(_activeChannel.value.id, msg.text, encodedAudio, "VOICE")
+                        repository.sendMessage(_activeChannel.value.id, msg.text, encodedAudio, "VOICE", _encryptionEnabled.value)
                     }
                 }
             }
@@ -179,7 +178,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                 gitHubRepo.pushMessageToGitHub(_activeChannel.value.id, sosMsg)
                 refreshMessages()
             } else {
-                repository.sendMessage(_activeChannel.value.id, sosMsg.text, "", "SOS")
+                repository.sendMessage(_activeChannel.value.id, sosMsg.text, "", "SOS", true)
             }
         }
     }
@@ -210,7 +209,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                 gitHubRepo.pushMessageToGitHub(_activeChannel.value.id, msg)
                 refreshMessages()
             } else {
-                repository.sendMessage(_activeChannel.value.id, text, "", "TEXT")
+                repository.sendMessage(_activeChannel.value.id, text, "", "TEXT", _encryptionEnabled.value)
             }
         }
     }

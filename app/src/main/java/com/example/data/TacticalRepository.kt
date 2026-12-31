@@ -1,8 +1,10 @@
 package com.example.data
 
 import android.content.Context
+import com.example.utils.CryptoUtils
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -19,17 +21,21 @@ class TacticalRepository(private val context: Context) {
     val currentUserName: String
         get() = auth.currentUser?.displayName ?: auth.currentUser?.email?.substringBefore("@") ?: "SHADOW-OPERATIVE"
 
-    suspend fun sendMessage(channelId: String, text: String, audioBase64: String, type: String = "VOICE") {
+    suspend fun sendMessage(channelId: String, text: String, audioBase64: String, type: String = "VOICE", isEncrypted: Boolean = true) {
+        val finalEncryption = isEncrypted
+        val processedText = if (finalEncryption) CryptoUtils.encrypt(text) else text
+        val processedAudio = if (finalEncryption) CryptoUtils.encrypt(audioBase64) else audioBase64
+
         val message = TacticalMessage(
             id = "",
             channelId = channelId,
             senderId = currentUserId,
             senderName = currentUserName,
-            text = text,
-            audioBase64 = audioBase64,
+            text = processedText,
+            audioBase64 = processedAudio,
             timestamp = System.currentTimeMillis(),
             type = type,
-            isEncrypted = true
+            isEncrypted = finalEncryption
         )
         try {
             firestore.collection("channels")
@@ -46,7 +52,7 @@ class TacticalRepository(private val context: Context) {
         val listener = firestore.collection("channels")
             .document(channelId)
             .collection("messages")
-            .orderBy("timestamp", Query.Direction.ASCENDING)
+            .orderBy("timestamp", Query.Direction.DESCENDING)
             .limit(50)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -55,8 +61,12 @@ class TacticalRepository(private val context: Context) {
                 }
                 val messages = snapshot?.documents?.mapNotNull { doc ->
                     val msg = doc.toObject(TacticalMessage::class.java)
-                    msg?.copy(id = doc.id)
-                } ?: emptyList()
+                    if (msg != null) {
+                        val decryptedText = if (msg.isEncrypted) CryptoUtils.decrypt(msg.text) else msg.text
+                        val decryptedAudio = if (msg.isEncrypted) CryptoUtils.decrypt(msg.audioBase64) else msg.audioBase64
+                        msg.copy(id = doc.id, text = decryptedText, audioBase64 = decryptedAudio)
+                    } else null
+                }?.reversed() ?: emptyList() // Reverse so chronological order is correct
                 trySend(messages)
             }
         awaitClose { listener.remove() }
@@ -74,11 +84,11 @@ class TacticalRepository(private val context: Context) {
 
     fun scanNearbyPeers(): List<PeerDevice> {
         return listOf(
-            PeerDevice("node_1", "SHADOW-RELAY-09", "WIFI", -45, "SECURE"),
-            PeerDevice("node_2", "KASHAN-BASE-ALPHA", "WIFI", -58, "ENCRYPTED"),
-            PeerDevice("node_3", "TAC-SCANNER-BLE", "BLUETOOTH", -62, "PAIRED"),
-            PeerDevice("node_4", "GHOST-NODE-X", "WIFI", -75, "STANDBY"),
-            PeerDevice("node_5", "SECURE-COMMS-POD", "BLUETOOTH", -50, "ACTIVE")
+            PeerDevice("node_1", "SHADOW-RELAY-${(Math.random() * 90 + 10).toInt()}", "WIFI", (-40..-70).random(), "SECURE"),
+            PeerDevice("node_2", "KASHAN-BASE-ALPHA", "WIFI", (-45..-65).random(), "ENCRYPTED"),
+            PeerDevice("node_3", "TAC-SCANNER-BLE", "BLUETOOTH", (-50..-80).random(), "PAIRED"),
+            PeerDevice("node_4", "GHOST-NODE-X", "WIFI", (-55..-85).random(), "STANDBY"),
+            PeerDevice("node_5", "SECURE-COMMS-POD", "BLUETOOTH", (-42..-60).random(), "ACTIVE")
         )
     }
 }

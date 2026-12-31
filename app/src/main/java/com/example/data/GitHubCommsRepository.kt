@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.util.Base64
+import com.example.utils.CryptoUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,7 +15,6 @@ import org.json.JSONObject
 class GitHubCommsRepository(private val context: Context) {
     private val client = OkHttpClient()
 
-    // Config stored in SharedPreferences or memory
     var repoOwner: String = ""
     var repoName: String = ""
     var repoBranch: String = "main"
@@ -23,30 +23,45 @@ class GitHubCommsRepository(private val context: Context) {
     suspend fun fetchMessagesFromGitHub(channelId: String): List<TacticalMessage> = withContext(Dispatchers.IO) {
         if (repoOwner.isBlank() || repoName.isBlank()) return@withContext emptyList()
         try {
-            val url = "https://raw.githubusercontent.com/$repoOwner/$repoName/$repoBranch/channels/$channelId/messages.json"
-            val request = Request.Builder().url(url).build()
-            val response = client.newCall(request).execute()
+            val apiUrl = "https://api.github.com/repos/$repoOwner/$repoName/contents/channels/$channelId/messages.json?ref=$repoBranch"
+            val reqBuilder = Request.Builder().url(apiUrl).addHeader("Accept", "application/vnd.github+json")
+            if (githubToken.isNotBlank()) {
+                reqBuilder.addHeader("Authorization", "Bearer $githubToken")
+            }
+            val response = client.newCall(reqBuilder.build()).execute()
             if (response.isSuccessful) {
-                val bodyStr = response.body?.string() ?: "[]"
-                val jsonArray = JSONArray(bodyStr)
-                val list = mutableListOf<TacticalMessage>()
-                for (i in 0 until jsonArray.length()) {
-                    val obj = jsonArray.getJSONObject(i)
-                    list.add(
-                        TacticalMessage(
-                            id = obj.optString("id", "$i"),
-                            channelId = channelId,
-                            senderId = obj.optString("senderId", "agent"),
-                            senderName = obj.optString("senderName", "GITHUB-OPERATIVE"),
-                            text = obj.optString("text", ""),
-                            audioBase64 = obj.optString("audioBase64", ""),
-                            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
-                            type = obj.optString("type", "VOICE"),
-                            isEncrypted = obj.optBoolean("isEncrypted", true)
+                val respJson = JSONObject(response.body?.string() ?: "{}")
+                val contentBase64 = respJson.optString("content", "")
+                if (contentBase64.isNotBlank()) {
+                    val decodedBytes = Base64.decode(contentBase64.replace("\n", ""), Base64.DEFAULT)
+                    val decodedStr = String(decodedBytes, Charsets.UTF_8)
+                    val jsonArray = JSONArray(decodedStr)
+                    val list = mutableListOf<TacticalMessage>()
+                    for (i in 0 until jsonArray.length()) {
+                        val obj = jsonArray.getJSONObject(i)
+                        val rawText = obj.optString("text", "")
+                        val rawAudio = obj.optString("audioBase64", "")
+                        val isEnc = obj.optBoolean("isEncrypted", true)
+
+                        val decryptedText = if (isEnc) CryptoUtils.decrypt(rawText) else rawText
+                        val decryptedAudio = if (isEnc) CryptoUtils.decrypt(rawAudio) else rawAudio
+
+                        list.add(
+                            TacticalMessage(
+                                id = obj.optString("id", "$i"),
+                                channelId = channelId,
+                                senderId = obj.optString("senderId", "agent"),
+                                senderName = obj.optString("senderName", "GITHUB-OPERATIVE"),
+                                text = decryptedText,
+                                audioBase64 = decryptedAudio,
+                                timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                                type = obj.optString("type", "VOICE"),
+                                isEncrypted = isEnc
+                            )
                         )
-                    )
+                    }
+                    return@withContext list
                 }
-                return@withContext list
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -57,7 +72,6 @@ class GitHubCommsRepository(private val context: Context) {
     suspend fun pushMessageToGitHub(channelId: String, newMessage: TacticalMessage): Boolean = withContext(Dispatchers.IO) {
         if (repoOwner.isBlank() || repoName.isBlank() || githubToken.isBlank()) return@withContext false
         try {
-            // 1. Fetch current messages file to get SHA if exists
             val apiUrl = "https://api.github.com/repos/$repoOwner/$repoName/contents/channels/$channelId/messages.json"
             val getReq = Request.Builder()
                 .url(apiUrl)
@@ -83,22 +97,24 @@ class GitHubCommsRepository(private val context: Context) {
                 }
             }
 
-            // Add new message
+            val finalEncryption = newMessage.isEncrypted
+            val processedText = if (finalEncryption) CryptoUtils.encrypt(newMessage.text) else newMessage.text
+            val processedAudio = if (finalEncryption) CryptoUtils.encrypt(newMessage.audioBase64) else newMessage.audioBase64
+
             val newObj = JSONObject().apply {
                 put("id", "msg_${System.currentTimeMillis()}")
                 put("senderId", newMessage.senderId)
                 put("senderName", newMessage.senderName)
-                put("text", newMessage.text)
-                put("audioBase64", newMessage.audioBase64)
+                put("text", processedText)
+                put("audioBase64", processedAudio)
                 put("timestamp", newMessage.timestamp)
                 put("type", newMessage.type)
-                put("isEncrypted", newMessage.isEncrypted)
+                put("isEncrypted", finalEncryption)
             }
             existingMessages.add(newObj)
 
-            // Keep last 30 messages max
             val finalArr = JSONArray()
-            val startIdx = (existingMessages.size - 30).coerceAtLeast(0)
+            val startIdx = (existingMessages.size - 40).coerceAtLeast(0)
             for (i in startIdx until existingMessages.size) {
                 finalArr.put(existingMessages[i])
             }
@@ -106,7 +122,6 @@ class GitHubCommsRepository(private val context: Context) {
             val updatedJsonStr = finalArr.toString(2)
             val encodedContent = Base64.encodeToString(updatedJsonStr.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
 
-            // 2. Commit update via PUT
             val putBodyJson = JSONObject().apply {
                 put("message", "Tactical Dispatch on channel $channelId via ShadowComm")
                 put("content", encodedContent)
