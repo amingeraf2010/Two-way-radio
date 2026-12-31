@@ -1,32 +1,41 @@
 package com.example.utils
 
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 import javax.crypto.Cipher
+import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 object CryptoUtils {
-    private const val TAG = "CryptoUtils"
-    private const val ITERATIONS = 10000
+    private const val ITERATIONS = 310000
     private const val KEY_LENGTH = 256
     private const val GCM_TAG_LENGTH = 128
     private const val IV_LENGTH = 12
 
-    private fun deriveKey(passphrase: String, salt: ByteArray): javax.crypto.SecretKey {
+    private val keyCache = mutableMapOf<String, SecretKey>()
+
+    suspend fun getOrDeriveKey(passphrase: String, channelId: String): SecretKey = withContext(Dispatchers.IO) {
+        val cacheKey = "$channelId:$passphrase"
+        keyCache[cacheKey]?.let { return@withContext it }
+
+        val salt = channelId.toByteArray(Charsets.UTF_8)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, KEY_LENGTH)
         val tmp = factory.generateSecret(spec)
-        return SecretKeySpec(tmp.encoded, "AES")
+        val key = SecretKeySpec(tmp.encoded, "AES")
+        keyCache[cacheKey] = key
+        return@withContext key
     }
 
-    fun encrypt(plainText: String, passphrase: String, channelId: String): String? {
-        if (plainText.isBlank()) return plainText
+    suspend fun encrypt(plainText: String, passphrase: String, channelId: String): String? = withContext(Dispatchers.IO) {
+        if (plainText.isBlank()) return@withContext plainText
         try {
-            val salt = channelId.toByteArray(Charsets.UTF_8)
-            val secretKey = deriveKey(passphrase, salt)
+            val secretKey = getOrDeriveKey(passphrase, channelId)
             
             val iv = ByteArray(IV_LENGTH)
             SecureRandom().nextBytes(iv)
@@ -37,26 +46,24 @@ object CryptoUtils {
 
             val encryptedBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
             
-            // Combine IV + EncryptedBytes
             val combined = ByteArray(iv.size + encryptedBytes.size)
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(encryptedBytes, 0, combined, iv.size, encryptedBytes.size)
 
-            return Base64.encodeToString(combined, Base64.NO_WRAP)
+            return@withContext Base64.encodeToString(combined, Base64.NO_WRAP)
         } catch (e: Exception) {
             e.printStackTrace()
-            return null
+            return@withContext null
         }
     }
 
-    fun decrypt(cipherText: String, passphrase: String, channelId: String): String {
-        if (cipherText.isBlank()) return cipherText
+    suspend fun decrypt(cipherText: String, passphrase: String, channelId: String): String = withContext(Dispatchers.IO) {
+        if (cipherText.isBlank()) return@withContext cipherText
         try {
             val combined = Base64.decode(cipherText, Base64.NO_WRAP)
-            if (combined.size <= IV_LENGTH) return "cannot decrypt"
+            if (combined.size <= IV_LENGTH) return@withContext "cannot decrypt"
 
-            val salt = channelId.toByteArray(Charsets.UTF_8)
-            val secretKey = deriveKey(passphrase, salt)
+            val secretKey = getOrDeriveKey(passphrase, channelId)
 
             val iv = ByteArray(IV_LENGTH)
             System.arraycopy(combined, 0, iv, 0, IV_LENGTH)
@@ -69,10 +76,10 @@ object CryptoUtils {
             cipher.init(Cipher.DECRYPT_MODE, secretKey, parameterSpec)
 
             val decryptedBytes = cipher.doFinal(encryptedBytes)
-            return String(decryptedBytes, Charsets.UTF_8)
+            return@withContext String(decryptedBytes, Charsets.UTF_8)
         } catch (e: Exception) {
             e.printStackTrace()
-            return "cannot decrypt"
+            return@withContext "cannot decrypt"
         }
     }
 }

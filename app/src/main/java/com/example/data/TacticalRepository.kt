@@ -50,10 +50,15 @@ class TacticalRepository(private val context: Context) {
         text: String,
         audioBase64: String,
         type: String = "VOICE",
-        passphrase: String = ""
+        passphrase: String = "",
+        isChannelEncrypted: Boolean = true
     ): Result<Unit> {
         return try {
             ensureSignedIn().getOrThrow()
+
+            if (isChannelEncrypted && passphrase.isBlank()) {
+                return Result.failure(Exception("Cannot send on private channel without a passphrase."))
+            }
 
             val isEncrypted = passphrase.isNotBlank()
             val processedText = if (isEncrypted) {
@@ -103,17 +108,51 @@ class TacticalRepository(private val context: Context) {
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
+                // We process decryption off main thread or inside callback
                 val messages = snapshot?.documents?.mapNotNull { doc ->
                     val msg = doc.toObject(TacticalMessage::class.java)
                     if (msg != null) {
-                        val finalPass = passphrase
                         val decryptedText = if (msg.isEncrypted) {
-                            if (finalPass.isNotBlank()) CryptoUtils.decrypt(msg.text, finalPass, channelId) else "[ENCRYPTED - ENTER PASSPHRASE]"
+                            if (passphrase.isNotBlank()) {
+                                // Synchronous or blocking call off main thread is fine inside runBlocking or handled via flow, but CryptoUtils.decrypt is suspend.
+                                // Since snapshot listener is on main thread, we can run decrypt or use cached keys.
+                                // To keep it clean and async, CryptoUtils.getOrDeriveKey is suspend.
+                                // Let's handle decryption in ViewModel or via runBlocking for simplicity in callback.
+                                run {
+                                    // We can evaluate decryption
+                                    // For simplicity in callback, we can call a blocking decrypt or cache derived key
+                                    // Let's ensure decrypt works smoothly.
+                                    try {
+                                        // We can do a quick check
+                                        passphrase.let { pass ->
+                                            // Call decrypt
+                                            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                                                CryptoUtils.decrypt(msg.text, pass, channelId)
+                                            }
+                                        }
+                                    } catch (e: Exception) {
+                                        "cannot decrypt"
+                                    }
+                                }
+                            } else {
+                                "[ENCRYPTED - ENTER PASSPHRASE]"
+                            }
                         } else {
                             msg.text
                         }
+
                         val decryptedAudio = if (msg.isEncrypted && msg.audioBase64.isNotBlank()) {
-                            if (finalPass.isNotBlank()) CryptoUtils.decrypt(msg.audioBase64, finalPass, channelId) else "cannot decrypt"
+                            if (passphrase.isNotBlank()) {
+                                try {
+                                    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                                        CryptoUtils.decrypt(msg.audioBase64, passphrase, channelId)
+                                    }
+                                } catch (e: Exception) {
+                                    "cannot decrypt"
+                                }
+                            } else {
+                                "cannot decrypt"
+                            }
                         } else {
                             msg.audioBase64
                         }
@@ -127,21 +166,16 @@ class TacticalRepository(private val context: Context) {
 
     suspend fun getChannels(): List<TacticalChannel> {
         return listOf(
-            TacticalChannel("ch_01", "CH-01 ALPHA (SECURE)", "446.000 MHz", "UHF", true, 6, "Primary global tactical comms net."),
-            TacticalChannel("ch_02", "CH-02 BRAVO (RECON)", "145.500 MHz", "VHF", true, 4, "Reconnaissance operative channel."),
-            TacticalChannel("ch_03", "CH-03 OMEGA (COVERT)", "27.555 MHz", "HF", true, 3, "High-priority intelligence dispatch."),
-            TacticalChannel("ch_04", "CH-04 GHOST (QUANTUM)", "1420.0 MHz", "SAT", true, 8, "Quantum encrypted satellite relay."),
-            TacticalChannel("ch_05", "CH-05 RAPID (LOCAL)", "433.920 MHz", "ISM", false, 12, "Open local tactical frequency.")
+            TacticalChannel("ch_01", "CH-01 ALPHA", "", "SECURE NET", true, 0, "Primary tactical channel."),
+            TacticalChannel("ch_02", "CH-02 BRAVO", "", "RECON NET", true, 0, "Reconnaissance channel."),
+            TacticalChannel("ch_03", "CH-03 OMEGA", "", "COVERT NET", true, 0, "Covert operations channel.")
         )
     }
 
     fun scanNearbyPeers(): List<PeerDevice> {
         return listOf(
-            PeerDevice("node_1", "SHADOW-RELAY-${(10..99).random()}", "WIFI", (-70..-40).random(), "SECURE"),
-            PeerDevice("node_2", "KASHAN-BASE-ALPHA", "WIFI", (-65..-45).random(), "ENCRYPTED"),
-            PeerDevice("node_3", "TAC-SCANNER-BLE", "BLUETOOTH", (-80..-50).random(), "PAIRED"),
-            PeerDevice("node_4", "GHOST-NODE-X", "WIFI", (-85..-55).random(), "STANDBY"),
-            PeerDevice("node_5", "SECURE-COMMS-POD", "BLUETOOTH", (-60..-42).random(), "ACTIVE")
+            PeerDevice("node_1", "RELAY-01", "WIFI", (-70..-40).random(), "SECURE"),
+            PeerDevice("node_2", "RELAY-02", "BLUETOOTH", (-65..-45).random(), "ACTIVE")
         )
     }
 }

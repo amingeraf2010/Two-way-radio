@@ -32,14 +32,13 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    private val _channelPassphrases = mutableMapOf<String, String>()
+    // Applied passphrase per channel
+    private val _appliedPassphrases = mutableMapOf<String, String>()
+    // Unsaved input passphrase in settings
+    var inputPassphrase: String = ""
 
-    var currentPassphrase: String
-        get() = _channelPassphrases[_activeChannel.value.id] ?: ""
-        set(value) {
-            _channelPassphrases[_activeChannel.value.id] = value
-            refreshMessages()
-        }
+    val currentPassphrase: String
+        get() = _appliedPassphrases[_activeChannel.value.id] ?: ""
 
     var agentName: String
         get() = repository.currentUserName
@@ -49,6 +48,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     private var messageCollectionJob: Job? = null
     private val playedMessageIds = mutableSetOf<String>()
+    private var channelOpenedTimestamp: Long = 0L
 
     init {
         initializeAuthAndLoad()
@@ -76,6 +76,13 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectChannel(channel: TacticalChannel) {
         _activeChannel.value = channel
+        channelOpenedTimestamp = System.currentTimeMillis()
+        inputPassphrase = currentPassphrase
+        refreshMessages()
+    }
+
+    fun applyPassphrase(passphrase: String) {
+        _appliedPassphrases[_activeChannel.value.id] = passphrase
         refreshMessages()
     }
 
@@ -85,11 +92,12 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         val passphrase = currentPassphrase
         messageCollectionJob = viewModelScope.launch {
             repository.getMessagesFlow(channelId, passphrase).collect { msgList ->
-                // Auto-play new incoming voice messages from other users
+                // Auto-play only messages arriving AFTER the channel was opened
                 for (msg in msgList) {
                     if (msg.senderId != repository.currentUserId &&
                         msg.audioBase64.isNotBlank() &&
                         msg.audioBase64 != "cannot decrypt" &&
+                        msg.timestamp > channelOpenedTimestamp &&
                         !playedMessageIds.contains(msg.id)
                     ) {
                         playedMessageIds.add(msg.id)
@@ -111,8 +119,18 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startPTT() {
         if (!audioHandler.hasRecordPermission()) return
+        val active = _activeChannel.value
+        if (active.isEncrypted && currentPassphrase.isBlank()) {
+            _errorMessage.value = "Cannot transmit on private channel without a passphrase."
+            return
+        }
+
         _isTransmitting.value = true
-        audioHandler.startRecording()
+        audioHandler.startRecording(
+            onMaxDurationReached = {
+                stopPTT()
+            }
+        )
     }
 
     fun stopPTT() {
@@ -126,7 +144,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                         text = "[VOICE TRANSMISSION]",
                         audioBase64 = encodedAudio,
                         type = "VOICE",
-                        passphrase = currentPassphrase
+                        passphrase = currentPassphrase,
+                        isChannelEncrypted = _activeChannel.value.isEncrypted
                     )
                     if (result.isFailure) {
                         _errorMessage.value = "Transmission failed: ${result.exceptionOrNull()?.localizedMessage}"
@@ -140,12 +159,19 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun triggerSOS() {
         viewModelScope.launch {
+            val active = _activeChannel.value
+            if (active.isEncrypted && currentPassphrase.isBlank()) {
+                _errorMessage.value = "Cannot send SOS on private channel without a passphrase."
+                return@launch
+            }
+
             val result = repository.sendMessage(
-                channelId = _activeChannel.value.id,
-                text = "!! EMERGENCY S.O.S BEACON BROADCASTED (Note: Internet message only, does not contact emergency services) !!",
+                channelId = active.id,
+                text = "!! EMERGENCY S.O.S (Channel broadcast only; does not contact emergency services) !!",
                 audioBase64 = "",
                 type = "SOS",
-                passphrase = currentPassphrase
+                passphrase = currentPassphrase,
+                isChannelEncrypted = active.isEncrypted
             )
             if (result.isFailure) {
                 _errorMessage.value = "SOS failed: ${result.exceptionOrNull()?.localizedMessage}"
@@ -164,12 +190,19 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     fun sendTextCommand(text: String) {
         if (text.isBlank()) return
         viewModelScope.launch {
+            val active = _activeChannel.value
+            if (active.isEncrypted && currentPassphrase.isBlank()) {
+                _errorMessage.value = "Cannot send message on private channel without a passphrase."
+                return@launch
+            }
+
             val result = repository.sendMessage(
-                channelId = _activeChannel.value.id,
+                channelId = active.id,
                 text = text,
                 audioBase64 = "",
                 type = "TEXT",
-                passphrase = currentPassphrase
+                passphrase = currentPassphrase,
+                isChannelEncrypted = active.isEncrypted
             )
             if (result.isFailure) {
                 _errorMessage.value = "Message send failed: ${result.exceptionOrNull()?.localizedMessage}"

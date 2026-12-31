@@ -23,7 +23,7 @@ class AudioHandler(private val context: Context) {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun startRecording() {
+    fun startRecording(onMaxDurationReached: () -> Unit) {
         if (!hasRecordPermission()) return
         try {
             outputFile = File(context.cacheDir, "tac_audio_${System.currentTimeMillis()}.m4a")
@@ -33,6 +33,12 @@ class AudioHandler(private val context: Context) {
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setAudioEncodingBitRate(24000) // 24 kbps
                 setAudioSamplingRate(16000)
+                setMaxDuration(30000) // 30 seconds limit
+                setOnInfoListener { _, what, _ ->
+                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                        onMaxDurationReached()
+                    }
+                }
                 setOutputFile(outputFile!!.absolutePath)
                 prepare()
                 start()

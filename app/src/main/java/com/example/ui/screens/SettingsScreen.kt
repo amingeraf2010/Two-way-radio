@@ -89,7 +89,6 @@ fun SettingsScreen(viewModel: RadioViewModel) {
                 Button(
                     onClick = {
                         viewModel.agentName = agentNameInput
-                        savedMessage = true
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TacticalGreenDark),
                     shape = RoundedCornerShape(8.dp)
@@ -99,7 +98,7 @@ fun SettingsScreen(viewModel: RadioViewModel) {
             }
         }
 
-        // Passphrase for current channel
+        // Passphrase for current channel (applied on Save)
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = TacticalSurface),
@@ -116,7 +115,7 @@ fun SettingsScreen(viewModel: RadioViewModel) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Enter passphrase to encrypt/decrypt messages on this channel (never uploaded).",
+                    text = "Enter passphrase to encrypt/decrypt messages on this channel (applied when you press Save).",
                     color = TacticalText,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp
@@ -126,7 +125,6 @@ fun SettingsScreen(viewModel: RadioViewModel) {
                     value = passphraseInput,
                     onValueChange = {
                         passphraseInput = it
-                        viewModel.currentPassphrase = it
                     },
                     visualTransformation = PasswordVisualTransformation(),
                     placeholder = { Text("Enter secret passphrase...", color = TacticalGreenDim, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
@@ -140,6 +138,16 @@ fun SettingsScreen(viewModel: RadioViewModel) {
                     textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
                     singleLine = true
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        viewModel.applyPassphrase(passphraseInput)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TacticalGreenDark),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("SAVE PASSPHRASE", color = TacticalGreen, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
