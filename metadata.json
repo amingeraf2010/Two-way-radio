@@ -1,0 +1,6 @@
+{
+  "name": "ShadowComm Tactical",
+  "description": "High-performance tactical walkie-talkie and secure communication network with internet streaming, Wi-Fi/Bluetooth radar, and encrypted channels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
