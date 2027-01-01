@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -265,7 +266,13 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                         modifier = Modifier.align(Alignment.Center)
                     )
                 } else {
+                    val listState = rememberLazyListState()
+                    // Open on the newest message and follow new ones
+                    LaunchedEffect(activeChannel.id, messages.lastOrNull()?.id) {
+                        if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
+                    }
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {

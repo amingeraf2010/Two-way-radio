@@ -48,9 +48,11 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val _appliedPassphrases = mutableMapOf<String, String>()
     var inputPassphrase: String = ""
 
+    // One password for the whole network: every channel uses it
     val currentPassphrase: String
-        get() = _appliedPassphrases.getOrPut(_activeChannel.value.id) {
-            SecureStore.load(getApplication(), _activeChannel.value.id)
+        get() = _appliedPassphrases.getOrPut("network") {
+            SecureStore.load(getApplication(), "network")
+                .ifBlank { SecureStore.load(getApplication(), _activeChannel.value.id) }
         }
 
     var agentName: String
@@ -106,8 +108,9 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyPassphrase(passphrase: String) {
-        _appliedPassphrases[_activeChannel.value.id] = passphrase
-        SecureStore.save(getApplication(), _activeChannel.value.id, passphrase)
+        val clean = passphrase.trim()
+        _appliedPassphrases["network"] = clean
+        SecureStore.save(getApplication(), "network", clean)
         refreshMessages()
         updateForegroundService()
     }

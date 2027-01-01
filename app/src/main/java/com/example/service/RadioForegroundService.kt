@@ -16,6 +16,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.*
@@ -143,13 +144,13 @@ class RadioForegroundService : Service() {
             .putString("restored_channel", channelId)
             .remove("restored_pass")
             .apply()
-        SecureStore.save(this, channelId, passphrase)
+        SecureStore.save(this, "network", passphrase)
     }
 
     private fun loadRestoredState(): Pair<String, String> {
         val prefs = getSharedPreferences("radio_service_prefs", Context.MODE_PRIVATE)
         val channel = prefs.getString("restored_channel", "ch_01") ?: "ch_01"
-        return Pair(channel, SecureStore.load(this, channel))
+        return Pair(channel, SecureStore.load(this, "network"))
     }
 
     private fun createPersistentNotification(): Notification {
@@ -200,7 +201,7 @@ class RadioForegroundService : Service() {
                 .collection("messages")
                 .orderBy("timestamp", Query.Direction.DESCENDING)
                 .limit(30)
-                .addSnapshotListener { snapshot, error ->
+                .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                     if (error != null) return@addSnapshotListener
                     // This callback runs on the main thread, so snapshots are processed in order
                     val list = snapshot?.documents
@@ -210,7 +211,7 @@ class RadioForegroundService : Service() {
                         seenMessageIds.add(id) && !isFirstSnapshot &&
                             msg.timestamp >= newestSeen - 10 * 60 * 1000
                     }
-                    isFirstSnapshot = false
+                    if (snapshot?.metadata?.isFromCache == false) isFirstSnapshot = false
                     newestSeen = maxOf(newestSeen, list.maxOfOrNull { it.second.timestamp } ?: 0L)
                     serviceScope.launch {
                         fresh.reversed().forEach { handleIncomingMessage(it.second) }

@@ -153,7 +153,7 @@ fun SettingsScreen(viewModel: RadioViewModel) {
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "CHANNEL PASSPHRASE (${activeChannel.name})",
+                    text = "NETWORK PASSWORD (ALL CHANNELS)",
                     color = TacticalAmber,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -161,7 +161,7 @@ fun SettingsScreen(viewModel: RadioViewModel) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Enter passphrase to encrypt/decrypt messages on this channel (applied when you press Save).",
+                    text = "Everyone on your team must enter exactly the same password, then press Save.",
                     color = TacticalText,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp
