@@ -12,6 +12,7 @@ import com.example.data.TacticalChannel
 import com.example.data.TacticalMessage
 import com.example.data.TacticalRepository
 import com.example.service.RadioForegroundService
+import com.example.utils.SecureStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,9 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     var inputPassphrase: String = ""
 
     val currentPassphrase: String
-        get() = _appliedPassphrases[_activeChannel.value.id] ?: ""
+        get() = _appliedPassphrases.getOrPut(_activeChannel.value.id) {
+            SecureStore.load(getApplication(), _activeChannel.value.id)
+        }
 
     var agentName: String
         get() = repository.currentUserName
@@ -59,7 +62,12 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private var messageCollectionJob: Job? = null
     private var pttPressJob: Job? = null
 
+    private fun soundPrefs() =
+        getApplication<Application>().getSharedPreferences("radio_sound", android.content.Context.MODE_PRIVATE)
+
     init {
+        toggleSoundEffects(soundPrefs().getBoolean("enabled", true))
+        setSoundVolume(soundPrefs().getFloat("volume", 0.5f))
         viewModelScope.launch {
             TacticalSoundEngine.playPowerOn()
         }
@@ -99,6 +107,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyPassphrase(passphrase: String) {
         _appliedPassphrases[_activeChannel.value.id] = passphrase
+        SecureStore.save(getApplication(), _activeChannel.value.id, passphrase)
         refreshMessages()
         updateForegroundService()
     }
@@ -106,11 +115,13 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleSoundEffects(enabled: Boolean) {
         _soundEffectsEnabled.value = enabled
         TacticalSoundEngine.soundEffectsEnabled = enabled
+        soundPrefs().edit().putBoolean("enabled", enabled).apply()
     }
 
     fun setSoundVolume(volume: Float) {
         _soundVolume.value = volume
         TacticalSoundEngine.soundVolume = volume
+        soundPrefs().edit().putFloat("volume", volume).apply()
     }
 
     private fun updateForegroundService() {
@@ -280,18 +291,5 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                 _errorMessage.value = "Message send failed: ${result.exceptionOrNull()?.localizedMessage}"
             }
         }
-    }
-
-    override fun onCleared() {
-        try {
-            val app = getApplication<Application>()
-            val intent = Intent(app, RadioForegroundService::class.java).apply {
-                action = RadioForegroundService.ACTION_STOP
-            }
-            app.startService(intent)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        super.onCleared()
     }
 }

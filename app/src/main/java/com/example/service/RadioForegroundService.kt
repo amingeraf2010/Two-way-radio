@@ -8,9 +8,12 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.example.audio.AudioHandler
 import com.example.audio.RadioSoundPlayer
-import com.example.audio.TacticalSoundEngine
 import com.example.data.TacticalMessage
 import com.example.utils.CryptoUtils
+import com.example.utils.SecureStore
+import com.example.audio.TacticalSoundEngine as Effects
+import android.net.ConnectivityManager
+import android.net.Network
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -29,6 +32,7 @@ class RadioForegroundService : Service() {
     private var firestoreListener: com.google.firebase.firestore.ListenerRegistration? = null
     private val seenMessageIds = mutableSetOf<String>()
     private var isFirstSnapshot = true
+    private var newestSeen = 0L
 
     // Single sequential queue for incoming sounds and voice playback so they never overlap
     private sealed class PlaybackTask {
@@ -56,6 +60,25 @@ class RadioForegroundService : Service() {
             acquire(10 * 60 * 60 * 1000L)
         }
         startPlaybackConsumer()
+        val sound = getSharedPreferences("radio_sound", Context.MODE_PRIVATE)
+        Effects.soundEffectsEnabled = sound.getBoolean("enabled", true)
+        Effects.soundVolume = sound.getFloat("volume", 0.5f)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
+    }
+
+    private var networkLost = false
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: Network) {
+            networkLost = true
+            serviceScope.launch { Effects.playConnectTone(false) }
+        }
+
+        override fun onAvailable(network: Network) {
+            if (networkLost) {
+                networkLost = false
+                serviceScope.launch { Effects.playConnectTone(true) }
+            }
+        }
     }
 
     private fun startPlaybackConsumer() {
@@ -118,16 +141,15 @@ class RadioForegroundService : Service() {
         val prefs = getSharedPreferences("radio_service_prefs", Context.MODE_PRIVATE)
         prefs.edit()
             .putString("restored_channel", channelId)
-            .putString("restored_pass", passphrase)
+            .remove("restored_pass")
             .apply()
+        SecureStore.save(this, channelId, passphrase)
     }
 
     private fun loadRestoredState(): Pair<String, String> {
         val prefs = getSharedPreferences("radio_service_prefs", Context.MODE_PRIVATE)
-        return Pair(
-            prefs.getString("restored_channel", "ch_01") ?: "ch_01",
-            prefs.getString("restored_pass", "") ?: ""
-        )
+        val channel = prefs.getString("restored_channel", "ch_01") ?: "ch_01"
+        return Pair(channel, SecureStore.load(this, channel))
     }
 
     private fun createPersistentNotification(): Notification {
@@ -152,6 +174,7 @@ class RadioForegroundService : Service() {
         firestoreListener?.remove()
         seenMessageIds.clear()
         isFirstSnapshot = true
+        newestSeen = 0L
 
         serviceScope.launch {
             val auth = FirebaseAuth.getInstance()
@@ -179,20 +202,18 @@ class RadioForegroundService : Service() {
                 .limit(30)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) return@addSnapshotListener
+                    // This callback runs on the main thread, so snapshots are processed in order
+                    val list = snapshot?.documents
+                        ?.mapNotNull { doc -> doc.toObject(TacticalMessage::class.java)?.let { doc.id to it } }
+                        ?: return@addSnapshotListener
+                    val fresh = list.filter { (id, msg) ->
+                        seenMessageIds.add(id) && !isFirstSnapshot &&
+                            msg.timestamp >= newestSeen - 10 * 60 * 1000
+                    }
+                    isFirstSnapshot = false
+                    newestSeen = maxOf(newestSeen, list.maxOfOrNull { it.second.timestamp } ?: 0L)
                     serviceScope.launch {
-                        val docs = snapshot?.documents ?: return@launch
-                        for (doc in docs) {
-                            val msg = doc.toObject(TacticalMessage::class.java)
-                            if (msg != null) {
-                                if (isFirstSnapshot) {
-                                    seenMessageIds.add(doc.id)
-                                } else if (!seenMessageIds.contains(doc.id)) {
-                                    seenMessageIds.add(doc.id)
-                                    handleIncomingMessage(msg)
-                                }
-                            }
-                        }
-                        isFirstSnapshot = false
+                        fresh.reversed().forEach { handleIncomingMessage(it.second) }
                     }
                 }
         }
@@ -247,6 +268,7 @@ class RadioForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         firestoreListener?.remove()
         playbackJob?.cancel()
         serviceScope.cancel()
