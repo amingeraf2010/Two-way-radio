@@ -22,6 +22,9 @@ data class TacticalMessage(
     val isEncrypted: Boolean = true
 )
 
+/** Header fields bound to the ciphertext, so they cannot be changed or reused by someone else. */
+fun messageAad(type: String, senderId: String, timestamp: Long) = "$type|$senderId|$timestamp"
+
 data class PeerDevice(
     val id: String,
     val name: String,

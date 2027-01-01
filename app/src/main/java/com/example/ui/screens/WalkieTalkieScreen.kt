@@ -102,7 +102,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "BAND: ${activeChannel.band} | MEMBERS: ${activeChannel.membersCount}",
+                        text = "BAND: ${activeChannel.band}",
                         color = TacticalText,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp

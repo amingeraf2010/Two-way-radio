@@ -84,14 +84,16 @@ class TacticalRepository(private val context: Context) {
             }
 
             val isEncrypted = passphrase.isNotBlank()
+            val timestamp = System.currentTimeMillis()
+            val aad = messageAad(type, currentUserId, timestamp)
             val processedText = if (isEncrypted) {
-                CryptoUtils.encrypt(text, passphrase, channelId) ?: return Result.failure(Exception("Encryption failed"))
+                CryptoUtils.encrypt(text, passphrase, channelId, aad) ?: return Result.failure(Exception("Encryption failed"))
             } else {
                 text
             }
 
             val processedAudio = if (isEncrypted && audioBase64.isNotBlank()) {
-                CryptoUtils.encrypt(audioBase64, passphrase, channelId) ?: return Result.failure(Exception("Audio encryption failed"))
+                CryptoUtils.encrypt(audioBase64, passphrase, channelId, aad) ?: return Result.failure(Exception("Audio encryption failed"))
             } else {
                 audioBase64
             }
@@ -103,7 +105,7 @@ class TacticalRepository(private val context: Context) {
                 senderName = currentUserName,
                 text = processedText,
                 audioBase64 = processedAudio,
-                timestamp = System.currentTimeMillis(),
+                timestamp = timestamp,
                 type = type,
                 isEncrypted = isEncrypted
             )
@@ -145,10 +147,12 @@ class TacticalRepository(private val context: Context) {
         return snapshotFlow.mapLatest { snapshot ->
             snapshot.documents.mapNotNull { doc ->
                 val msg = doc.toObject(TacticalMessage::class.java)
-                if (msg != null) {
+                // Every channel is private: unencrypted messages are forged
+                if (msg != null && msg.isEncrypted) {
+                    val aad = messageAad(msg.type, msg.senderId, msg.timestamp)
                     val decryptedText = if (msg.isEncrypted) {
                         if (passphrase.isNotBlank()) {
-                            CryptoUtils.decrypt(msg.text, passphrase, channelId)
+                            CryptoUtils.decrypt(msg.text, passphrase, channelId, aad)
                         } else {
                             "[ENCRYPTED - ENTER PASSPHRASE]"
                         }
@@ -158,7 +162,7 @@ class TacticalRepository(private val context: Context) {
 
                     val decryptedAudio = if (msg.isEncrypted && msg.audioBase64.isNotBlank()) {
                         if (passphrase.isNotBlank()) {
-                            CryptoUtils.decrypt(msg.audioBase64, passphrase, channelId)
+                            CryptoUtils.decrypt(msg.audioBase64, passphrase, channelId, aad)
                         } else {
                             "cannot decrypt"
                         }

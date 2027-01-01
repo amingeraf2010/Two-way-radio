@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import com.example.audio.AudioHandler
 import com.example.audio.RadioSoundPlayer
 import com.example.data.TacticalMessage
+import com.example.data.messageAad
 import com.example.utils.CryptoUtils
 import com.example.utils.SecureStore
 import com.example.audio.TacticalSoundEngine as Effects
@@ -224,16 +225,16 @@ class RadioForegroundService : Service() {
         val currentUid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
         if (msg.senderId == currentUid) return
 
-        val decryptedText = if (msg.isEncrypted && channelPassphrase.isNotBlank()) {
-            CryptoUtils.decrypt(msg.text, channelPassphrase, activeChannelId)
-        } else {
-            msg.text
-        }
+        // Alert only for messages from someone who knows the passphrase
+        if (!msg.isEncrypted || channelPassphrase.isBlank() || msg.text.isBlank()) return
+        val aad = messageAad(msg.type, msg.senderId, msg.timestamp)
+        val text = CryptoUtils.decrypt(msg.text, channelPassphrase, activeChannelId, aad)
+        if (text == "cannot decrypt") return
 
-        val decryptedAudio = if (msg.isEncrypted && msg.audioBase64.isNotBlank() && channelPassphrase.isNotBlank()) {
-            CryptoUtils.decrypt(msg.audioBase64, channelPassphrase, activeChannelId)
+        val decryptedAudio = if (msg.audioBase64.isNotBlank()) {
+            CryptoUtils.decrypt(msg.audioBase64, channelPassphrase, activeChannelId, aad)
         } else {
-            msg.audioBase64
+            ""
         }
 
         // Show notification showing ONLY sender name, not content

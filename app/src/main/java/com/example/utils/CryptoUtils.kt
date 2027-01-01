@@ -34,7 +34,7 @@ object CryptoUtils {
         return@withContext key
     }
 
-    suspend fun encrypt(plainText: String, passphrase: String, channelId: String): String? = withContext(Dispatchers.Default) {
+    suspend fun encrypt(plainText: String, passphrase: String, channelId: String, aad: String): String? = withContext(Dispatchers.Default) {
         if (plainText.isBlank()) return@withContext plainText
         try {
             val secretKey = getOrDeriveKey(passphrase, channelId)
@@ -45,6 +45,7 @@ object CryptoUtils {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             val parameterSpec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
             cipher.init(Cipher.ENCRYPT_MODE, secretKey, parameterSpec)
+            cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
 
             val encryptedBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
             
@@ -59,7 +60,7 @@ object CryptoUtils {
         }
     }
 
-    suspend fun decrypt(cipherText: String, passphrase: String, channelId: String): String = withContext(Dispatchers.Default) {
+    suspend fun decrypt(cipherText: String, passphrase: String, channelId: String, aad: String): String = withContext(Dispatchers.Default) {
         if (cipherText.isBlank()) return@withContext cipherText
         try {
             val combined = Base64.decode(cipherText, Base64.NO_WRAP)
@@ -76,6 +77,7 @@ object CryptoUtils {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             val parameterSpec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, parameterSpec)
+            cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
 
             val decryptedBytes = cipher.doFinal(encryptedBytes)
             return@withContext String(decryptedBytes, Charsets.UTF_8)

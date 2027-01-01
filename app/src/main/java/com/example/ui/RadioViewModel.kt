@@ -170,6 +170,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         pttPressJob?.cancel()
+        // Must be set before launch: with effects off the beep returns without suspending
+        _isTransmitting.value = true
         pttPressJob = viewModelScope.launch {
             TacticalSoundEngine.playTxStartBeep()
             if (_isTransmitting.value) {
@@ -180,7 +182,6 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-        _isTransmitting.value = true
     }
 
     fun stopPTT() {
