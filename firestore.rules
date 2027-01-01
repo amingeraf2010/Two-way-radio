@@ -9,7 +9,8 @@ service cloud.firestore {
                     && request.resource.data.text.size() <= 2000
                     && request.resource.data.audioBase64 is string
                     && request.resource.data.audioBase64.size() <= 1000000;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if request.auth != null && resource.data.timestamp < request.time - duration.value(7, 'd');
     }
   }
 }

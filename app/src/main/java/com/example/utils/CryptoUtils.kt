@@ -4,6 +4,7 @@ import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
@@ -17,9 +18,10 @@ object CryptoUtils {
     private const val GCM_TAG_LENGTH = 128
     private const val IV_LENGTH = 12
 
-    private val keyCache = mutableMapOf<String, SecretKey>()
+    // Thread-safe key cache
+    private val keyCache = ConcurrentHashMap<String, SecretKey>()
 
-    suspend fun getOrDeriveKey(passphrase: String, channelId: String): SecretKey = withContext(Dispatchers.IO) {
+    suspend fun getOrDeriveKey(passphrase: String, channelId: String): SecretKey = withContext(Dispatchers.Default) {
         val cacheKey = "$channelId:$passphrase"
         keyCache[cacheKey]?.let { return@withContext it }
 
@@ -32,7 +34,7 @@ object CryptoUtils {
         return@withContext key
     }
 
-    suspend fun encrypt(plainText: String, passphrase: String, channelId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun encrypt(plainText: String, passphrase: String, channelId: String): String? = withContext(Dispatchers.Default) {
         if (plainText.isBlank()) return@withContext plainText
         try {
             val secretKey = getOrDeriveKey(passphrase, channelId)
@@ -57,7 +59,7 @@ object CryptoUtils {
         }
     }
 
-    suspend fun decrypt(cipherText: String, passphrase: String, channelId: String): String = withContext(Dispatchers.IO) {
+    suspend fun decrypt(cipherText: String, passphrase: String, channelId: String): String = withContext(Dispatchers.Default) {
         if (cipherText.isBlank()) return@withContext cipherText
         try {
             val combined = Base64.decode(cipherText, Base64.NO_WRAP)

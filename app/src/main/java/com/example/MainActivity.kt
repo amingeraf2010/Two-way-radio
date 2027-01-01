@@ -103,23 +103,27 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Volume keys act as PTT ONLY on the radio screen (currentTabState == 0)
+        // Volume keys act as PTT ONLY on the radio screen and ignoring key repeat
         if (currentTabState == 0 && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            when (event.action) {
-                KeyEvent.ACTION_DOWN -> {
-                    if (!isVolumePttPressed) {
-                        isVolumePttPressed = true
-                        radioViewModel?.startPTT()
+            if (event.repeatCount == 0) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (!isVolumePttPressed) {
+                            isVolumePttPressed = true
+                            radioViewModel?.startPTT()
+                        }
+                        return true
                     }
-                    return true
-                }
-                KeyEvent.ACTION_UP -> {
-                    if (isVolumePttPressed) {
-                        isVolumePttPressed = false
-                        radioViewModel?.stopPTT()
+                    KeyEvent.ACTION_UP -> {
+                        if (isVolumePttPressed) {
+                            isVolumePttPressed = false
+                            radioViewModel?.stopPTT()
+                        }
+                        return true
                     }
-                    return true
                 }
+            } else {
+                return true
             }
         }
         return super.dispatchKeyEvent(event)

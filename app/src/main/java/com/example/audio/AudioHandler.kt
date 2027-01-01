@@ -33,7 +33,7 @@ class AudioHandler(private val context: Context) {
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setAudioEncodingBitRate(24000) // 24 kbps
                 setAudioSamplingRate(16000)
-                setMaxDuration(30000) // 30 seconds limit
+                setMaxDuration(60000) // 60 seconds limit
                 setOnInfoListener { _, what, _ ->
                     if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
                         onMaxDurationReached()
@@ -84,12 +84,16 @@ class AudioHandler(private val context: Context) {
         withContext(Dispatchers.IO) {
             var tempFile: File? = null
             try {
+                // Play squelch open sound
+                TacticalSoundEngine.playSquelchOpen()
+
                 val bytes = Base64.decode(base64Data, Base64.NO_WRAP)
                 tempFile = File.createTempFile("play_", ".m4a", context.cacheDir)
                 tempFile.writeBytes(bytes)
 
                 val player = MediaPlayer().apply {
                     setDataSource(tempFile.absolutePath)
+                    setVolume(1.0f, 1.0f)
                     prepare()
                     start()
                 }
@@ -98,9 +102,15 @@ class AudioHandler(private val context: Context) {
                 }
                 player.release()
                 tempFile.delete()
+
+                // Play squelch close sound
+                TacticalSoundEngine.playSquelchClose()
             } catch (e: Exception) {
                 e.printStackTrace()
                 tempFile?.delete()
+                try {
+                    TacticalSoundEngine.playSquelchClose()
+                } catch (_: Exception) {}
             }
         }
     }

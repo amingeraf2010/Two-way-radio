@@ -48,6 +48,24 @@ class TacticalRepository(private val context: Context) {
         }
     }
 
+    suspend fun cleanupOldMessages(channelId: String) {
+        try {
+            val sevenDaysAgo = System.currentTimeMillis() - (7L * 24 * 60 * 60 * 1000)
+            val snapshot = firestore.collection("channels")
+                .document(channelId)
+                .collection("messages")
+                .whereLessThan("timestamp", sevenDaysAgo)
+                .get()
+                .await()
+
+            for (doc in snapshot.documents) {
+                doc.reference.delete()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     suspend fun sendMessage(
         channelId: String,
         text: String,
@@ -101,6 +119,11 @@ class TacticalRepository(private val context: Context) {
     }
 
     fun getMessagesFlow(channelId: String, passphrase: String): Flow<List<TacticalMessage>> = callbackFlow {
+        // Run weekly cleanup on channel open
+        CoroutineScope(Dispatchers.IO).launch {
+            cleanupOldMessages(channelId)
+        }
+
         val listener = firestore.collection("channels")
             .document(channelId)
             .collection("messages")
@@ -111,7 +134,7 @@ class TacticalRepository(private val context: Context) {
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
-                CoroutineScope(Dispatchers.IO).launch {
+                CoroutineScope(Dispatchers.Default).launch {
                     val messages = snapshot?.documents?.mapNotNull { doc ->
                         val msg = doc.toObject(TacticalMessage::class.java)
                         if (msg != null) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -20,9 +21,10 @@ import com.example.ui.theme.*
 fun SettingsScreen(viewModel: RadioViewModel) {
     var agentNameInput by remember { mutableStateOf(viewModel.agentName) }
     var passphraseInput by remember { mutableStateOf(viewModel.currentPassphrase) }
-    var savedMessage by remember { mutableStateOf(false) }
 
     val activeChannel by viewModel.activeChannel.collectAsState()
+    val soundEffectsEnabled by viewModel.soundEffectsEnabled.collectAsState()
+    val soundVolume by viewModel.soundVolume.collectAsState()
 
     Column(
         modifier = Modifier
@@ -48,10 +50,54 @@ fun SettingsScreen(viewModel: RadioViewModel) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Configure your call sign and per-channel encryption passphrase.",
+                    text = "Configure your call sign, encryption passphrase, and walkie-talkie sound effects.",
                     color = TacticalText,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp
+                )
+            }
+        }
+
+        // Sound Effects & Volume Settings
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = TacticalSurface),
+            shape = RoundedCornerShape(12.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, TacticalBorder)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "RADIO SOUND EFFECTS",
+                        color = TacticalAmber,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                    Switch(
+                        checked = soundEffectsEnabled,
+                        onCheckedChange = { viewModel.toggleSoundEffects(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = TacticalGreen)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "EFFECTS VOLUME (STATIC LEVEL: ${(soundVolume * 100).toInt()}%)",
+                    color = TacticalText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                )
+                Slider(
+                    value = soundVolume,
+                    onValueChange = { viewModel.setSoundVolume(it) },
+                    valueRange = 0.0f..1.0f,
+                    colors = SliderDefaults.colors(thumbColor = TacticalGreen, activeTrackColor = TacticalGreen)
                 )
             }
         }
@@ -98,7 +144,7 @@ fun SettingsScreen(viewModel: RadioViewModel) {
             }
         }
 
-        // Passphrase for current channel (applied on Save)
+        // Passphrase for current channel
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = TacticalSurface),
@@ -151,7 +197,7 @@ fun SettingsScreen(viewModel: RadioViewModel) {
             }
         }
 
-        // Notice about Internet and SOS
+        // System Notices
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = TacticalCard),
@@ -168,7 +214,7 @@ fun SettingsScreen(viewModel: RadioViewModel) {
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "• INTERNET REQUIREMENT: This application requires active internet connection to sync messages and voice packets via Cloud Firestore.\n• SOS DISCLAIMER: The Emergency S.O.S beacon only posts an emergency broadcast message to the active channel. It does NOT contact emergency services or authorities.",
+                    text = "• INTERNET REQUIREMENT: Requires active internet connection to sync messages and voice packets via Cloud Firestore.\n• SOS & CALL DISCLAIMER: Posts messages to the active channel only. Does NOT contact emergency services.",
                     color = TacticalText,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp

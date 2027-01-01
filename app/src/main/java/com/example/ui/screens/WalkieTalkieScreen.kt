@@ -122,9 +122,9 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Center Stage: Circular PTT Button (Press and Hold)
+        // Center Stage: Circular PTT Button (Press and Hold, max 60s)
         val infiniteTransition = rememberInfiniteTransition(label = "ptt_ring")
         val ringScale by infiniteTransition.animateFloat(
             initialValue = 1f,
@@ -138,14 +138,14 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
 
         Box(
             modifier = Modifier
-                .size(160.dp)
+                .size(150.dp)
                 .padding(4.dp),
             contentAlignment = Alignment.Center
         ) {
             if (isTransmitting) {
                 Box(
                     modifier = Modifier
-                        .size(160.dp)
+                        .size(150.dp)
                         .scale(ringScale)
                         .clip(CircleShape)
                         .background(TacticalRed.copy(alpha = 0.25f))
@@ -172,7 +172,7 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
 
             Box(
                 modifier = Modifier
-                    .size(130.dp)
+                    .size(125.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -197,11 +197,11 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                         imageVector = if (isTransmitting) Icons.Default.Mic else Icons.Default.MicNone,
                         contentDescription = "PTT Button",
                         tint = if (isTransmitting) Color.White else TacticalGreen,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(36.dp)
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (isTransmitting) "TRANSMITTING" else "HOLD TO TALK",
+                        text = if (isTransmitting) "TRANSMITTING" else "HOLD PTT",
                         color = if (isTransmitting) Color.White else TacticalGreen,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -213,17 +213,35 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Emergency SOS Button (Posts message to channel only)
-        Button(
-            onClick = { viewModel.triggerSOS() },
-            colors = ButtonDefaults.buttonColors(containerColor = TacticalRed),
-            shape = RoundedCornerShape(6.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-            modifier = Modifier.height(32.dp).minimumInteractiveComponentSize()
+        // Action Buttons Row: CALL and SOS
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Warning, contentDescription = "SOS", tint = Color.White, modifier = Modifier.size(14.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("S.O.S (CHANNEL BROADCAST ONLY)", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            Button(
+                onClick = { viewModel.triggerCall() },
+                colors = ButtonDefaults.buttonColors(containerColor = TacticalGreenDark),
+                shape = RoundedCornerShape(6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.weight(1f).height(32.dp).minimumInteractiveComponentSize()
+            ) {
+                Icon(Icons.Default.Phone, contentDescription = "Call", tint = TacticalGreen, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("CALL / زنگ", color = TacticalGreen, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+
+            Button(
+                onClick = { viewModel.triggerSOS() },
+                colors = ButtonDefaults.buttonColors(containerColor = TacticalRed),
+                shape = RoundedCornerShape(6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.weight(1f).height(32.dp).minimumInteractiveComponentSize()
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = "SOS", tint = Color.White, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("S.O.S ALARM", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -252,12 +270,21 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(messages) { msg ->
+                            val cardBg = when (msg.type) {
+                                "SOS" -> Color(0xFF330A0A)
+                                "CALL" -> Color(0xFF1A2E1A)
+                                else -> TacticalSurface
+                            }
+                            val borderCol = when (msg.type) {
+                                "SOS" -> TacticalRed
+                                "CALL" -> TacticalGreen
+                                else -> TacticalBorder
+                            }
+
                             Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (msg.type == "SOS") Color(0xFF330A0A) else TacticalSurface
-                                ),
+                                colors = CardDefaults.cardColors(containerColor = cardBg),
                                 shape = RoundedCornerShape(6.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, if (msg.type == "SOS") TacticalRed else TacticalBorder),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, borderCol),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -277,7 +304,6 @@ fun WalkieTalkieScreen(viewModel: RadioViewModel) {
                                                 fontSize = 11.sp
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            // Show encrypted ONLY if message is truly encrypted
                                             if (msg.isEncrypted) {
                                                 Text(
                                                     text = "ENCRYPTED",
