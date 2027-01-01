@@ -11,11 +11,11 @@ import kotlin.math.sin
 object TacticalSoundEngine {
     private const val SAMPLE_RATE = 16000
     var soundEffectsEnabled = true
-    var soundVolume: Float = 0.5f // 0.0 to 1.0 (static level low by default)
+    var soundVolume: Float = 0.5f
 
     private val noiseGen = Random()
 
-    private suspend fun playBuffer(buffer: ShortArray) = withContext(Dispatchers.IO) {
+    suspend fun playBuffer(buffer: ShortArray) = withContext(Dispatchers.IO) {
         if (!soundEffectsEnabled || soundVolume <= 0f) return@withContext
         try {
             val adjustedBuffer = ShortArray(buffer.size)
@@ -55,8 +55,8 @@ object TacticalSoundEngine {
         playConnectTone(true)
     }
 
-    // 1. TX Start Beep
     suspend fun playTxStartBeep() {
+        if (!soundEffectsEnabled) return
         val durationMs = 120
         val numSamples = (SAMPLE_RATE * durationMs) / 1000
         val buffer = ShortArray(numSamples)
@@ -69,8 +69,8 @@ object TacticalSoundEngine {
         playBuffer(buffer)
     }
 
-    // 2. Roger Beep + Short Static Tail
     suspend fun playRogerBeep() {
+        if (!soundEffectsEnabled) return
         val toneDurationMs = 180
         val staticDurationMs = 120
         val totalSamples = (SAMPLE_RATE * (toneDurationMs + staticDurationMs)) / 1000
@@ -84,7 +84,6 @@ object TacticalSoundEngine {
                 val sample = (sin(i * omega) * 14000.0).toInt().toShort()
                 buffer[i] = sample
             } else {
-                // White noise static tail
                 val noise = ((noiseGen.nextDouble() * 2.0 - 1.0) * 8000.0).toInt().toShort()
                 buffer[i] = noise
             }
@@ -92,8 +91,8 @@ object TacticalSoundEngine {
         playBuffer(buffer)
     }
 
-    // 3. Squelch Open (click + noise burst)
     suspend fun playSquelchOpen() {
+        if (!soundEffectsEnabled) return
         val durationMs = 90
         val numSamples = (SAMPLE_RATE * durationMs) / 1000
         val buffer = ShortArray(numSamples)
@@ -104,8 +103,8 @@ object TacticalSoundEngine {
         playBuffer(buffer)
     }
 
-    // 4. Squelch Close (noise tail)
     suspend fun playSquelchClose() {
+        if (!soundEffectsEnabled) return
         val durationMs = 110
         val numSamples = (SAMPLE_RATE * durationMs) / 1000
         val buffer = ShortArray(numSamples)
@@ -117,8 +116,8 @@ object TacticalSoundEngine {
         playBuffer(buffer)
     }
 
-    // 7. Radio Chatter (garbled voice effect when switching channels)
     suspend fun playRadioChatter() {
+        if (!soundEffectsEnabled) return
         val durationMs = 350
         val numSamples = (SAMPLE_RATE * durationMs) / 1000
         val buffer = ShortArray(numSamples)
@@ -132,8 +131,8 @@ object TacticalSoundEngine {
         playBuffer(buffer)
     }
 
-    // 8. Channel Connect/Disconnect
     suspend fun playConnectTone(connected: Boolean) {
+        if (!soundEffectsEnabled) return
         val freqs = if (connected) listOf(523.25 to 100, 659.25 to 100, 783.99 to 150) else listOf(783.99 to 100, 523.25 to 150)
         val totalMs = freqs.sumOf { it.second }
         val numSamples = (SAMPLE_RATE * totalMs) / 1000

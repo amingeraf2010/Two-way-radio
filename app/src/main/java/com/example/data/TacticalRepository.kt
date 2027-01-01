@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -118,52 +120,55 @@ class TacticalRepository(private val context: Context) {
         }
     }
 
-    fun getMessagesFlow(channelId: String, passphrase: String): Flow<List<TacticalMessage>> = callbackFlow {
-        // Run weekly cleanup on channel open
+    fun getMessagesFlow(channelId: String, passphrase: String): Flow<List<TacticalMessage>> {
         CoroutineScope(Dispatchers.IO).launch {
             cleanupOldMessages(channelId)
         }
 
-        val listener = firestore.collection("channels")
-            .document(channelId)
-            .collection("messages")
-            .orderBy("timestamp", Query.Direction.DESCENDING)
-            .limit(50)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    trySend(emptyList())
-                    return@addSnapshotListener
+        val snapshotFlow: Flow<com.google.firebase.firestore.QuerySnapshot> = callbackFlow {
+            val listener = firestore.collection("channels")
+                .document(channelId)
+                .collection("messages")
+                .orderBy("timestamp", Query.Direction.DESCENDING)
+                .limit(50)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        return@addSnapshotListener
+                    }
+                    if (snapshot != null) {
+                        trySend(snapshot)
+                    }
                 }
-                CoroutineScope(Dispatchers.Default).launch {
-                    val messages = snapshot?.documents?.mapNotNull { doc ->
-                        val msg = doc.toObject(TacticalMessage::class.java)
-                        if (msg != null) {
-                            val decryptedText = if (msg.isEncrypted) {
-                                if (passphrase.isNotBlank()) {
-                                    CryptoUtils.decrypt(msg.text, passphrase, channelId)
-                                } else {
-                                    "[ENCRYPTED - ENTER PASSPHRASE]"
-                                }
-                            } else {
-                                msg.text
-                            }
+            awaitClose { listener.remove() }
+        }
 
-                            val decryptedAudio = if (msg.isEncrypted && msg.audioBase64.isNotBlank()) {
-                                if (passphrase.isNotBlank()) {
-                                    CryptoUtils.decrypt(msg.audioBase64, passphrase, channelId)
-                                } else {
-                                    "cannot decrypt"
-                                }
-                            } else {
-                                msg.audioBase64
-                            }
-                            msg.copy(id = doc.id, text = decryptedText, audioBase64 = decryptedAudio)
-                        } else null
-                    }?.reversed() ?: emptyList()
-                    trySend(messages)
-                }
-            }
-        awaitClose { listener.remove() }
+        return snapshotFlow.mapLatest { snapshot ->
+            snapshot.documents.mapNotNull { doc ->
+                val msg = doc.toObject(TacticalMessage::class.java)
+                if (msg != null) {
+                    val decryptedText = if (msg.isEncrypted) {
+                        if (passphrase.isNotBlank()) {
+                            CryptoUtils.decrypt(msg.text, passphrase, channelId)
+                        } else {
+                            "[ENCRYPTED - ENTER PASSPHRASE]"
+                        }
+                    } else {
+                        msg.text
+                    }
+
+                    val decryptedAudio = if (msg.isEncrypted && msg.audioBase64.isNotBlank()) {
+                        if (passphrase.isNotBlank()) {
+                            CryptoUtils.decrypt(msg.audioBase64, passphrase, channelId)
+                        } else {
+                            "cannot decrypt"
+                        }
+                    } else {
+                        msg.audioBase64
+                    }
+                    msg.copy(id = doc.id, text = decryptedText, audioBase64 = decryptedAudio)
+                } else null
+            }.reversed()
+        }.flowOn(Dispatchers.Default)
     }
 
     suspend fun getChannels(): List<TacticalChannel> {

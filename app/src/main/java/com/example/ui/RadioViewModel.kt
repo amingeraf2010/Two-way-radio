@@ -14,8 +14,6 @@ import com.example.data.TacticalRepository
 import com.example.service.RadioForegroundService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +38,6 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    // Sound settings state
     private val _soundEffectsEnabled = MutableStateFlow(true)
     val soundEffectsEnabled: StateFlow<Boolean> = _soundEffectsEnabled.asStateFlow()
 
@@ -60,31 +57,13 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         }
 
     private var messageCollectionJob: Job? = null
-    private val seenMessageIds = mutableSetOf<String>()
-    private var isFirstSnapshot = true
-
-    // Single consumer audio queue for sequential non-overlapping playback
-    private val audioQueue = Channel<String>(Channel.UNLIMITED)
-    private var audioQueueJob: Job? = null
     private var pttPressJob: Job? = null
 
     init {
         viewModelScope.launch {
             TacticalSoundEngine.playPowerOn()
         }
-        startAudioQueueConsumer()
         initializeAuthAndLoad()
-    }
-
-    private fun startAudioQueueConsumer() {
-        audioQueueJob?.cancel()
-        audioQueueJob = viewModelScope.launch(Dispatchers.IO) {
-            for (audioBase64 in audioQueue) {
-                if (audioBase64.isNotBlank() && audioBase64 != "cannot decrypt") {
-                    audioHandler.playAudio(audioBase64)
-                }
-            }
-        }
     }
 
     private fun initializeAuthAndLoad() {
@@ -109,10 +88,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectChannel(channel: TacticalChannel) {
         _activeChannel.value = channel
-        isFirstSnapshot = true
-        seenMessageIds.clear()
         inputPassphrase = currentPassphrase
-        while (audioQueue.tryReceive().isSuccess) { }
         refreshMessages()
         updateForegroundService()
 
@@ -123,9 +99,6 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyPassphrase(passphrase: String) {
         _appliedPassphrases[_activeChannel.value.id] = passphrase
-        isFirstSnapshot = true
-        seenMessageIds.clear()
-        while (audioQueue.tryReceive().isSuccess) { }
         refreshMessages()
         updateForegroundService()
     }
@@ -160,33 +133,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         val passphrase = currentPassphrase
         messageCollectionJob = viewModelScope.launch {
             repository.getMessagesFlow(channelId, passphrase).collect { msgList ->
-                if (isFirstSnapshot) {
-                    for (msg in msgList) {
-                        seenMessageIds.add(msg.id)
-                    }
-                    isFirstSnapshot = false
-                } else {
-                    for (msg in msgList) {
-                        if (!seenMessageIds.contains(msg.id)) {
-                            seenMessageIds.add(msg.id)
-                            if (msg.senderId != repository.currentUserId) {
-                                viewModelScope.launch {
-                                    when (msg.type) {
-                                        "SOS" -> RadioSoundPlayer.playSosAlarm()
-                                        "CALL" -> RadioSoundPlayer.playCallRing()
-                                        "TEXT" -> RadioSoundPlayer.playIncomingText()
-                                        else -> {
-                                            RadioSoundPlayer.playIncomingVoice()
-                                            if (msg.audioBase64.isNotBlank() && msg.audioBase64 != "cannot decrypt") {
-                                                audioQueue.send(msg.audioBase64)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                // Playback of incoming messages is handled exclusively by RadioForegroundService
                 _messages.value = msgList
             }
         }
@@ -208,12 +155,9 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Microphone isolation rule: start recording AFTER start beep finishes.
-        // If PTT is released before that, do not start recording.
         pttPressJob?.cancel()
         pttPressJob = viewModelScope.launch {
             TacticalSoundEngine.playTxStartBeep()
-            // Check if still holding PTT
             if (_isTransmitting.value) {
                 audioHandler.startRecording(
                     onMaxDurationReached = {
@@ -256,7 +200,6 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else {
-            // Released before start beep finished -> do not record
             audioHandler.stopRecording { }
         }
     }
@@ -309,8 +252,8 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playMessageAudio(message: TacticalMessage) {
         if (message.audioBase64.isNotBlank() && message.audioBase64 != "cannot decrypt") {
-            viewModelScope.launch {
-                audioQueue.send(message.audioBase64)
+            viewModelScope.launch(Dispatchers.IO) {
+                audioHandler.playAudio(message.audioBase64)
             }
         }
     }
@@ -340,7 +283,6 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        audioQueueJob?.cancel()
         try {
             val app = getApplication<Application>()
             val intent = Intent(app, RadioForegroundService::class.java).apply {

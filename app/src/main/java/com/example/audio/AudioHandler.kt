@@ -93,7 +93,9 @@ class AudioHandler(private val context: Context) {
 
                 val player = MediaPlayer().apply {
                     setDataSource(tempFile.absolutePath)
-                    setVolume(1.0f, 1.0f)
+                    // Apply volume incorporating soundVolume
+                    val vol = if (TacticalSoundEngine.soundEffectsEnabled) TacticalSoundEngine.soundVolume else 1.0f
+                    setVolume(vol, vol)
                     prepare()
                     start()
                 }
